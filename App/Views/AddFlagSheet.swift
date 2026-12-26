@@ -27,8 +27,11 @@ struct AddFlagSheet: View {
                         Text("Force Off").tag(OverrideState.forcedOff)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(!state.canWrite)
                 } footer: {
-                    Text("You can override a flag that isn't in the catalog.")
+                    Text(state.canWrite
+                         ? "You can override a flag that isn't in the catalog."
+                         : "This device is read-only; overrides can't be written here.")
                 }
             }
             .navigationTitle("Add Override")
@@ -59,6 +62,6 @@ struct AddFlagSheet: View {
     }
 
     private var isValid: Bool {
-        !trimmedDomain.isEmpty && !trimmedName.isEmpty
+        state.canWrite && !trimmedDomain.isEmpty && !trimmedName.isEmpty
     }
 }
