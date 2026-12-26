@@ -17,14 +17,15 @@ struct FeatureFlagStore {
         self.overrideDir = overrideDir
     }
 
-    /// Every flag defined under `systemDir`, each merged with its current
-    /// override from `overrideDir`.
+    /// The union of every flag defined under `systemDir` and every flag found
+    /// in `overrideDir`. System-defined flags carry their definition merged
+    /// with any override; override-only flags (no system definition) are
+    /// reconstructed from the override file alone.
     func loadDefinitions() throws -> [Flag] {
-        let plistURLs = domainPlists(in: systemDir)
-        guard !plistURLs.isEmpty else { return [] }
-
         var flags: [Flag] = []
-        for url in plistURLs {
+        var seen: Set<String> = []
+
+        for url in domainPlists(in: systemDir) {
             let domain = url.deletingPathExtension().lastPathComponent
             guard let entries = readDomainPlist(at: url) else { continue }
             let overrides = readDomainPlist(at: overrideURL(for: domain)) ?? [:]
@@ -39,8 +40,30 @@ struct FeatureFlagStore {
                     override: overrideState(from: overrides[name])
                 )
                 flags.append(flag)
+                seen.insert(flag.id)
             }
         }
+
+        for url in domainPlists(in: overrideDir) {
+            let domain = url.deletingPathExtension().lastPathComponent
+            guard let overrides = readDomainPlist(at: url) else { continue }
+
+            for (name, rawEntry) in overrides {
+                let id = "\(domain)/\(name)"
+                guard !seen.contains(id),
+                      let entry = rawEntry as? [String: Any] else { continue }
+                let flag = Flag(
+                    domain: domain,
+                    name: name,
+                    phase: .unspecified,
+                    disclosureRequired: entry["DisclosureRequired"] != nil,
+                    override: overrideState(from: rawEntry)
+                )
+                flags.append(flag)
+                seen.insert(id)
+            }
+        }
+
         return flags
     }
 
@@ -70,7 +93,7 @@ struct FeatureFlagStore {
         try ensureOverrideDirExists()
         let data = try PropertyListSerialization.data(
             fromPropertyList: domainEntries,
-            format: .xml,
+            format: .binary,
             options: 0
         )
         try data.write(to: url, options: .atomic)
@@ -79,7 +102,7 @@ struct FeatureFlagStore {
     // MARK: - Entry parsing
 
     private func phase(from entry: [String: Any]) -> FlagPhase {
-        if let enabled = entry["Enabled"] as? Bool {
+        if let enabled = boolValue(entry["Enabled"]) {
             return .toggle(enabled)
         }
         guard let development = entry["DevelopmentPhase"] as? String else {
@@ -93,10 +116,20 @@ struct FeatureFlagStore {
 
     private func overrideState(from rawEntry: Any?) -> OverrideState {
         guard let entry = rawEntry as? [String: Any],
-              let enabled = entry["Enabled"] as? Bool else {
+              let enabled = boolValue(entry["Enabled"]) else {
             return .none
         }
         return enabled ? .forcedOn : .forcedOff
+    }
+
+    /// A value only counts as a boolean toggle when it is a genuine `CFBoolean`.
+    /// `as? Bool` on an `NSNumber` is lenient and would accept an integer 0/1.
+    private func boolValue(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) == CFBooleanGetTypeID() else {
+            return nil
+        }
+        return number.boolValue
     }
 
     // MARK: - Files

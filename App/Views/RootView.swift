@@ -106,14 +106,14 @@ struct RootView: View {
                 }
 
                 if !state.canWrite {
-                    Text("Read-only backend. Overrides can be viewed but not written.")
+                    Text("Viewing flags; changes can't be applied on this device yet.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
                 switch state.access {
                 case .idle, .failed:
-                    Button("Prepare Access") {
+                    Button(state.canWrite ? "Prepare Access" : "Check Access") {
                         Task { await state.prepareAccess() }
                     }
                     .buttonStyle(.borderedProminent)
@@ -144,9 +144,9 @@ struct RootView: View {
 
     private var accessDescription: String {
         switch state.access {
-        case .idle: return "Access not prepared."
+        case .idle: return state.canWrite ? "Access not prepared." : "Read-only device."
         case .preparing(let line): return line
-        case .ready: return "Ready to write overrides."
+        case .ready: return state.canWrite ? "Ready to write overrides." : "Read-only device."
         case .unsupported(let reason): return reason
         case .failed(let reason): return reason
         }

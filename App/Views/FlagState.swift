@@ -32,12 +32,25 @@ final class FlagState: ObservableObject {
         }
     }
 
+    private var prepareToken = 0
+    private var preparing = false
+
     /// Run the backend's write-access preparation, reflecting each progress
-    /// line as it arrives.
+    /// line as it arrives. Each run holds a token and an in-flight flag so a
+    /// late progress line can't revert the settled final state.
     func prepareAccess() async {
-        access = await backend.prepareAccess { [weak self] line in
-            Task { @MainActor in self?.access = .preparing(line) }
+        prepareToken &+= 1
+        let token = prepareToken
+        preparing = true
+        let result = await backend.prepareAccess { [weak self] line in
+            Task { @MainActor in
+                guard let self, token == self.prepareToken, self.preparing else { return }
+                self.access = .preparing(line)
+            }
         }
+        guard token == prepareToken else { return }
+        preparing = false
+        access = result
     }
 
     /// Write one flag's override through the backend, then mirror the change in

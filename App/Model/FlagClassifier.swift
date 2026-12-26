@@ -122,8 +122,11 @@ enum FlagClassifier {
 
         // Developer & Internal
         "developer": .developer,
+        "coredevelopertools": .developer,
+        "developertools": .developer,
         "internal": .developer,
         "diagnostics": .developer,
+        "instruments": .developer,
     ]
 
     /// Lowercased domain prefix → category, for the families whose domains come
@@ -137,6 +140,9 @@ enum FlagClassifier {
         "security": .privacy,
         "accessibility": .accessibility,
         "notification": .notifications,
+        "developer": .developer,
+        "coredeveloper": .developer,
+        "diagnostic": .developer,
     ]
 
     private static func categoryForDomainPrefix(_ domain: String) -> FlagCategory? {
@@ -164,5 +170,6 @@ enum FlagClassifier {
         (["notification"], .notifications),
         (["dock", "homescreen", "pocket", "coversheet", "poster"], .homeLock),
         (["siri", "intelligence"], .intelligence),
+        (["developer", "internal", "debug", "diagnostic", "instrument", "profiling"], .developer),
     ]
 }

@@ -28,7 +28,7 @@ struct FlagDetailView: View {
             }
 
             Section("Effective (predicted)") {
-                LabeledContent("Predicted", value: enabledText(flag.predictedEnabled))
+                LabeledContent("Predicted", value: enabledText(predictedEnabled))
             }
 
             Section("Override") {
@@ -60,6 +60,14 @@ struct FlagDetailView: View {
     }
 
     // MARK: - Derived text
+
+    private var predictedEnabled: Bool? {
+        switch chosenOverride {
+        case .forcedOn: return true
+        case .forcedOff: return false
+        case .none: return flag.declaredEnabled
+        }
+    }
 
     private func enabledText(_ value: Bool?) -> String {
         switch value {

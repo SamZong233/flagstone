@@ -6,6 +6,17 @@ offset here is ever to be guessed and tried on a live device — a wrong write c
 brick it. Offsets come from patchfinding the exact kernelcache, then
 verification.**
 
+## Scope
+
+The app targets the **iOS 27 range Terminus covers** (build major 24); the iOS 26
+/ DarkSword wave is out of scope. `DeviceBackend` splits this in two:
+
+- **Reading** flags is admitted across the whole iOS 27 era (`isTerminusEra`).
+  Anything older fails closed in `prepareAccess`.
+- **Writing** an override is a kernel operation and admits only exact, verified
+  build profiles (`isProfiledTarget` — currently `iPhone19,2/24A446`,
+  `iPhone19,4/24A94425`). The sections below are that write path.
+
 ## What already works on A20
 
 On `iPhone19,2/24A446`, the Terminus core works: KASLR, kernel read/write, and
