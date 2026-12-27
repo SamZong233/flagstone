@@ -1,38 +1,34 @@
 import Foundation
 
-/// Device backend for Terminus hardware. The scope is the iOS 27 range that
-/// Terminus covers; the earlier iOS 26 / DarkSword wave is out of scope and
-/// fails closed. Reading flag definitions and overrides through
-/// `FeatureFlagStore` is admitted across that range; the override *write* path
-/// is a kernel operation and stays gated to exact, verified build profiles —
-/// see `setOverride` and `docs/DEVICE.md`. Until a write path is verified on
-/// hardware, `canWrite` stays `false` and the backend is read-only everywhere.
+/// Device backend for Terminus hardware (the iOS 27 range, build major 24+).
+/// The earlier iOS 26 / DarkSword wave is out of scope and fails closed.
+///
+/// A sandboxed app cannot see `/System/Library/FeatureFlags` or
+/// `/private/var/preferences/FeatureFlags` on its own. `prepareAccess` runs the
+/// Terminus engine (`FSTerminusPrepareRead`): it issues read-write
+/// sandbox-extension tokens for those two directories and consumes them, then
+/// tears the kernel session down. After that the pure-file `FeatureFlagStore`
+/// reads the real on-device catalog — hundreds of real flags, not a seed.
+///
+/// The override *write* path stays gated. Writing into the root-owned override
+/// directory needs a DAC bypass (an APFS directory-ownership change); that
+/// helper reads wrong filedesc/vnode offsets on `iPhone19,2/24A446`, and a
+/// wrong kernel target can brick the device. Until it is patchfound offline and
+/// verified on hardware, `canWrite` stays `false` and `setOverride` fails
+/// closed. See `docs/DEVICE.md`.
 final class DeviceBackend: FlagBackend {
     let machine: String
     let build: String
     let isTerminusEra: Bool
-    let isProfiledTarget: Bool
 
-    /// iOS 27 carries build major 24 (26.x is 23). Terminus is the iOS 27-era
-    /// path; anything below is the DarkSword wave and out of scope.
+    /// iOS 27 carries build major 24 (26.x is 23). Below that is the DarkSword
+    /// wave and out of scope.
     private static let terminusBuildMajor = 24
-
-    /// The exact machine/build pairs the Terminus *write* research is profiled
-    /// against. Reading is open across the Terminus era; writing is not —
-    /// a wrong kernel offset on an unverified build can brick the device, so
-    /// the write path admits only these until each is verified on hardware.
-    private static let profiledTargets: [(machine: String, build: String)] = [
-        ("iPhone19,2", "24A446"),
-        ("iPhone19,4", "24A94425"),
-    ]
 
     init(machine: String, build: String) {
         self.machine = machine
         self.build = build
         self.isTerminusEra = (DeviceBackend.buildMajor(build) ?? 0) >= DeviceBackend.terminusBuildMajor
-        self.isProfiledTarget = DeviceBackend.profiledTargets.contains {
-            $0.machine == machine && $0.build == build
-        }
     }
 
     /// Leading integer of a build string, e.g. `"24A446"` → `24`. `nil` if the
@@ -43,10 +39,10 @@ final class DeviceBackend: FlagBackend {
     }
 
     var name: String {
-        isProfiledTarget ? "Terminus · \(machine)" : "Device (read-only)"
+        FSTerminusName(machine, build) + " · read-only"
     }
 
-    let canWrite = false  // write path gated until verified on hardware; see docs/DEVICE.md
+    let canWrite = false  // write path gated: A20 APFS-ownership blocker; see docs/DEVICE.md
 
     func loadFlags() throws -> [Flag] {
         try FeatureFlagStore().loadDefinitions()
@@ -56,25 +52,29 @@ final class DeviceBackend: FlagBackend {
         guard isTerminusEra else {
             return .unsupported("\(machine)/\(build) is outside the iOS 27 Terminus range.")
         }
-        if isProfiledTarget {
-            progress("Matched profiled Terminus target \(machine)/\(build).")
-            progress("KRW and sandbox tokens available; override write still gated.")
-        } else {
-            progress("iOS 27 Terminus range — reading flags.")
-            progress("\(machine)/\(build) has no verified write profile; read-only.")
+        // The exploit, kernelcache fetch, and token issue are heavy and
+        // blocking; run them off the main actor and funnel progress back.
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let status = FSTerminusPrepareRead { line in
+                    DispatchQueue.main.async { progress(line) }
+                }
+                if status == 0 {
+                    continuation.resume(returning: .ready)
+                } else {
+                    continuation.resume(returning: .failed(FSTerminusLastError()))
+                }
+            }
         }
-        return .ready
     }
 
     func setOverride(domain: String, name: String, state: OverrideState) throws {
-        // DEVICE TODO: wire the override write. Two candidate paths in docs/DEVICE.md:
-        //   A: fix the apfs_own chown offsets for 24A446 — correct the filedesc/vnode
-        //      walk offsets and XPAC-strip each kread in the walk.
-        //   B: temporary-root via a bounded ucred patch reusing Terminus's working
-        //      proc->ucred walk: zero cr_uid with the MTE-safe carrier, write the
-        //      override file through normal VFS, then restore cr_uid.
-        // Neither is wired until verified on hardware, so canWrite stays false.
-        // Do NOT invent or call any kernel API here.
+        // Reading works once prepareAccess opened the sandbox. Writing an
+        // override into the root-owned override directory additionally needs an
+        // APFS directory-ownership change, whose helper is not verified on
+        // iPhone19,2/24A446. The write path stays closed until that is
+        // patchfound offline and confirmed on hardware. Never invent or call a
+        // kernel write here.
         throw FlagBackendError.readOnly
     }
 }

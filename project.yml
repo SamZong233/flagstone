@@ -3,16 +3,26 @@ name: Flagstone
 options:
   bundleIdPrefix: io.github.samzong233
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
   createIntermediateGroups: true
 
+# Device build is arm64e / iphoneos only: the vendored Terminus engine needs the
+# real ANE and arm64e PAC. The UI was reviewed in the Simulator before the engine
+# was wired; the shipping build targets hardware, like Fluidity/FlagFlipper.
 settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
+    ARCHS: arm64e
+    ONLY_ACTIVE_ARCH: "YES"
+    SUPPORTED_PLATFORMS: iphoneos
     CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
+    OTHER_LDFLAGS: "$(inherited) -lcompression -lz"
+    HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Engine $(SRCROOT)/Engine/krw $(SRCROOT)/Engine/kaslr $(SRCROOT)/Engine/kpf $(SRCROOT)/Engine/libgrabkernel2/include $(SRCROOT)/Engine/partial/include"
 
 targets:
   Flagstone:
@@ -20,16 +30,24 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Engine
+        excludes:
+          - "**/*.md"
+          - "LICENSE.txt"
+          - "**/LICENSE"
+    dependencies:
+      - sdk: IOKit.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.samzong233.flagstone
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Flagstone-Bridging-Header.h
     info:
       path: App/Resources/Info.plist
       properties:
         CFBundleDisplayName: Flagstone
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: "0.2.0"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
