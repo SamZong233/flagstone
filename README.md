@@ -17,6 +17,12 @@ Simulator on an in-memory backend, so the app is usable and reviewable without
 any exploit. The on-device write path (kernel read/write via Terminus) is gated
 and **off until verified on hardware** — see `docs/DEVICE.md`.
 
+## Screenshots
+
+Running in the iOS 27.0 Simulator (iPhone 18 Pro) on the in-memory backend:
+
+![Flagstone categories](docs/screenshots/flagstone.png)
+
 ## How it works
 
 iOS keeps flag definitions and overrides in different places:
